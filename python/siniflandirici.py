@@ -32,9 +32,9 @@ class Esikleme:
 
 
 # --- EK-3: K-NN ve Karar Ağacı ---
-def knn_modeli():
+def knn_modeli(k: int = A.KNN_K):
     # Öznitelikler farklı birimlerde olduğu için uzaklık hesabından önce standartlaştırılır.
-    return make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=A.KNN_K))
+    return make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=k))
 
 
 def agac_modeli():

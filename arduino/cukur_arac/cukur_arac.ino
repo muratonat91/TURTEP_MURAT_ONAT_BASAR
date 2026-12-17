@@ -6,8 +6,10 @@
     - MPU-6050'yi saniyede 100 kez (100 Hz) okur.
     - Yandaki HW-096 sensörü engelin yanındaki siyah bandı görünce marker=1 yazar.
     - Kendi Wi-Fi ağını açar: CUKUR-ARAC  (adres: http://192.168.4.1)
-    - Web sayfasından: hız (1/2/3), yön, parkur tipi, sürüş başlat/durdur, CSV indir.
-    - Ölçümleri MQTT ile bilgisayardaki RabbitMQ'ya paketler halinde gönderir.
+    - Web sayfası yalnızca KUMANDA: hız (1/2/3), yön, parkur tipi, sürüş başlat/durdur.
+      ("Son sürüşü CSV indir" düğmesi yalnızca Wi-Fi/MQTT koparsa YEDEK içindir.)
+    - ASIL VERİ YOLU: ölçümler MQTT ile bilgisayardaki RabbitMQ'ya paketler halinde gider,
+      Python alıcı (alici.py) kuyruktan alıp her sürüşü ayrı CSV olarak kaydeder.
 
   CSV sütunları:
     run_id,t_ms,ax,ay,az,gx,gy,gz,marker,speed_level,direction
@@ -327,7 +329,7 @@ td{padding:2px 6px}
 <label>Yön</label><select id="y"><option value="0">A → B</option><option value="1">B → A</option></select>
 <button class="y" onclick="basla()">SÜRÜŞÜ BAŞLAT</button>
 <button class="r" onclick="f('/durdur')">DURDUR</button>
-<button class="m" onclick="location='/csv'">Son sürüşü CSV indir</button>
+<button class="m" onclick="location='/csv'">Son sürüşü CSV indir (yedek)</button>
 </div>
 <div class="k"><table id="d"></table></div>
 <div class="k">

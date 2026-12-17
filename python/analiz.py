@@ -4,8 +4,10 @@
 2. 30 satırlık pencerelere böler, 21 öznitelik çıkarır.
 3. Boş parkur sürüşlerinden her hız için eşik hesaplar.
 4. Engelli sürüşleri her hızda SÜRÜŞ BAZINDA eğitim/test olarak ayırır.
-5. Eşikleme, K-NN ve Karar Ağacı'nı aynı test sürüşleri üzerinde ölçer.
-6. Tabloları ve grafikleri sonuclar/ klasörüne yazar.
+5. K-NN için k'yı (1, 3, 5, 7) yalnızca eğitim sürüşlerinde çapraz doğrulama ile seçer.
+6. Eşikleme, K-NN ve Karar Ağacı'nı aynı test sürüşleri üzerinde ölçer.
+7. Her sürüşün hızını (cm/sn) hesaplar; sürüşler arası farkı Kruskal-Wallis ile test eder.
+8. Tabloları, grafikleri ve araştırma sorularının kısa cevaplarını sonuclar/ klasörüne yazar.
 """
 import json
 
@@ -16,7 +18,8 @@ from sklearn.metrics import (accuracy_score, confusion_matrix,
 
 import ayarlar as A
 import grafik
-from oznitelik import pencerele
+import istatistik
+from oznitelik import OZNITELIKLER, pencerele
 from siniflandirici import Esikleme, agac_modeli, knn_modeli, ogren_ve_tahmin
 from veri_okuma import satir_etiketleri, tum_suruslar
 
@@ -37,6 +40,29 @@ def metrikler(gercek, tahmin) -> dict:
             "kesinlik": p, "duyarlilik": r, "f1": f,
             "TP": TP, "TN": TN, "FP": FP, "FN": FN,
             "yanlis_alarm_orani": FP / (FP + TN) if FP + TN else 0.0}
+
+
+def soru_cevaplari(hiz_tablo: pd.DataFrame, tum_tablo: pd.DataFrame) -> list[dict]:
+    """Üç araştırma sorusuna sayılardan otomatik kısa cevap (raporda Muba kendi cümlesiyle yazar)."""
+    if tum_tablo.empty:
+        return []
+    t = tum_tablo.set_index("algoritma")
+    en_iyi = t["f1"].idxmax()
+    en_az_fp = t["yanlis_alarm_orani"].idxmin()
+    hiz_c = []
+    for alg, g in hiz_tablo.groupby("algoritma", sort=False):
+        g = g.sort_values("hiz")
+        if len(g) >= 2:
+            hiz_c.append(f"{alg}: F1 hız {g['hiz'].iloc[0]}'de {g['f1'].iloc[0]:.3f}, "
+                         f"hız {g['hiz'].iloc[-1]}'te {g['f1'].iloc[-1]:.3f}")
+    return [
+        {"soru": "4.1 En doğru algoritma",
+         "cevap": f"{en_iyi} (F1 = {t.loc[en_iyi, 'f1']:.3f}, doğruluk = {t.loc[en_iyi, 'dogruluk']:.3f})"},
+        {"soru": "4.2 En az yanlış alarm",
+         "cevap": f"{en_az_fp} (FP = {int(t.loc[en_az_fp, 'FP'])}, "
+                  f"yanlış alarm oranı = {t.loc[en_az_fp, 'yanlis_alarm_orani']:.3f})"},
+        {"soru": "4.3 Hızın etkisi", "cevap": "; ".join(hiz_c) or "en az 2 hız gerekli"},
+    ]
 
 
 def surus_ayir(run_idler, oran, tohum):
@@ -64,11 +90,12 @@ def calistir(yazdir=True) -> dict:
     engelli = pencereler[pencereler["parkur"] == "engelli"]
     esikleme = Esikleme().egit(bos)
 
-    satirlar, ayrimlar = [], {}
+    satirlar, ayrimlar, kumeler = [], {}, {}
     tum_gercek = {a: [] for a in ALGORITMALAR}
     tum_tahmin = {a: [] for a in ALGORITMALAR}
     uyarilar = []
 
+    # Önce her hız için eğitim/test sürüşleri ayrılır (sürüş bazında).
     for hiz in sorted(engelli["hiz"].unique()):
         hiz = int(hiz)
         g = engelli[engelli["hiz"] == hiz]
@@ -78,11 +105,28 @@ def calistir(yazdir=True) -> dict:
             continue
         egitim_r, test_r = surus_ayir(runlar, A.TEST_ORANI, A.RASTGELE + hiz)
         ayrimlar[hiz] = {"egitim": egitim_r, "test": test_r}
-        egitim = g[g["run_id"].isin(egitim_r)]
-        test = g[g["run_id"].isin(test_r)]
+        kumeler[hiz] = (g[g["run_id"].isin(egitim_r)], g[g["run_id"].isin(test_r)])
 
+    # K-NN için k: yalnızca eğitim sürüşleri kullanılarak seçilir.
+    k_tablo = pd.DataFrame()
+    secilen_k = A.KNN_K
+    if A.KNN_K_OTOMATIK and kumeler:
+        secilen_k, k_tablo = istatistik.knn_k_secimi([e for e, _ in kumeler.values()],
+                                                     knn_modeli, OZNITELIKLER)
+        # Bilgi için: her k'nın test F1'i (seçimde KULLANILMAZ)
+        test_f1 = {}
+        for k in k_tablo["k"]:
+            gr, th = [], []
+            for egitim, test in kumeler.values():
+                if len(egitim) > k:
+                    gr += list(test["sinif"]); th += list(ogren_ve_tahmin(knn_modeli(int(k)), egitim, test))
+            test_f1[k] = round(metrikler(gr, th)["f1"], 4) if gr else np.nan
+        k_tablo["test_f1"] = k_tablo["k"].map(test_f1)
+        k_tablo.to_csv(A.SONUCLAR / "k_secimi.csv", index=False)
+
+    for hiz, (egitim, test) in kumeler.items():
         tahminler = {
-            "K-NN": ogren_ve_tahmin(knn_modeli(), egitim, test),
+            "K-NN": ogren_ve_tahmin(knn_modeli(secilen_k), egitim, test),
             "Karar Ağacı": ogren_ve_tahmin(agac_modeli(), egitim, test),
         }
         if hiz in esikleme.esik:
@@ -113,8 +157,20 @@ def calistir(yazdir=True) -> dict:
     if esikleme.esik:
         grafikler.append(grafik.esik_dagilimi(pencereler, esikleme.esik))
 
+    # Hız (cm/sn) ve sürüşler arası fark testi
+    hiz_surus, hiz_ozet = istatistik.surus_hizlari(suruslar)
+    hiz_surus.to_csv(A.SONUCLAR / "surus_hizlari.csv", index=False)
+    hiz_ozet.to_csv(A.SONUCLAR / "hiz_kademeleri.csv", index=False)
+    kw = istatistik.tekrarlanabilirlik(pencereler)
+    kw.to_csv(A.SONUCLAR / "kruskal_wallis.csv", index=False)
+
     ozet = {
         "surus_sayisi": len(suruslar),
+        "secilen_k": secilen_k,
+        "k_secimi": k_tablo.to_dict("records"),
+        "hiz_kademeleri": hiz_ozet.to_dict("records"),
+        "kruskal_wallis": kw.replace({np.nan: None}).to_dict("records"),
+        "cevaplar": soru_cevaplari(hiz_tablo, tum_tablo),
         "pencere_sayisi": len(pencereler),
         "sinif_dagilimi": pencereler.groupby(["parkur", "sinif"]).size()
                           .rename("adet").reset_index().to_dict("records"),
@@ -130,6 +186,13 @@ def calistir(yazdir=True) -> dict:
         pd.set_option("display.width", 160)
         print(tablo.round(3).to_string(index=False))
         print("Eşikler:", ozet["esikler"])
+        print("Seçilen k:", secilen_k)
+        if not k_tablo.empty:
+            print(k_tablo.to_string(index=False))
+        print(hiz_ozet.to_string(index=False))
+        print(kw.to_string(index=False))
+        for c in ozet["cevaplar"]:
+            print(c["soru"], "->", c["cevap"])
         for u in uyarilar:
             print("Uyarı:", u)
         print("Sonuçlar:", A.SONUCLAR)

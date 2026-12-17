@@ -97,9 +97,14 @@ class Esikleme:
 
 ## EK-4. K-NN ve Karar Ağacı modelleri
 ```python
-def knn_modeli():
+def knn_modeli(k: int = A.KNN_K):
     # Öznitelikler farklı birimlerde olduğu için uzaklık hesabından önce standartlaştırılır.
-    return make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=A.KNN_K))
+    return make_pipeline(StandardScaler(), KNeighborsClassifier(n_neighbors=k))
+
+# k = 1, 3, 5, 7 içinden yalnızca eğitim sürüşlerinde, sürüş bazında çapraz doğrulama ile seçilir
+for k in A.KNN_K_ADAYLARI:
+    for tr, te in GroupKFold(n_splits=n).split(egitim, groups=egitim["run_id"]):
+        ...  # her k için makro F1 hesaplanır, en yüksek F1 veren k seçilir
 
 
 def agac_modeli():
@@ -116,4 +121,19 @@ def surus_ayir(run_idler, oran, tohum):
     rng.shuffle(run_idler)
     n_test = min(max(1, round(len(run_idler) * oran)), len(run_idler) - 1)
     return sorted(run_idler[n_test:].tolist()), sorted(run_idler[:n_test].tolist())
+```
+
+## EK-6. Sürüş hızı ve sürüşler arası Kruskal-Wallis testi
+Dosya: `python/istatistik.py`
+```python
+# Hız (cm/sn) = parkur uzunluğu / sürüş süresi
+sure_s = (df["t_ms"].iloc[-1] - df["t_ms"].iloc[0]) / 1000
+hiz_cm_sn = A.PARKUR_CM / sure_s
+
+# Aynı hızdaki sürüşlerin normal yol std(az) değerleri karşılaştırılır
+normal = pencereler[pencereler["sinif"] == "normal"]
+for (hiz, parkur), g in normal.groupby(["hiz", "parkur"]):
+    gruplar = [s["std_az"].to_numpy() for _, s in g.groupby("run_id")]
+    H, p = kruskal(*gruplar)          # scipy.stats.kruskal
+    sonuc = "anlamlı fark yok" if p > 0.05 else "anlamlı fark var"
 ```

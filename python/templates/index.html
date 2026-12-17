@@ -98,6 +98,51 @@
   </table>
   </div>
   <p class="ikincil"><a href="/sonuc/metrikler.csv">metrikler.csv</a> · <a href="/sonuc/pencereler.csv">pencereler.csv</a></p>
+
+  {% if ozet.cevaplar %}
+  <h2 style="margin-top:18px">Araştırma sorularına kısa cevap</h2>
+  <table>
+    {% for c in ozet.cevaplar %}<tr><th>{{ c.soru }}</th><td style="white-space:normal">{{ c.cevap }}</td></tr>{% endfor %}
+  </table>
+  {% endif %}
+
+  {% if ozet.hiz_kademeleri %}
+  <h2 style="margin-top:18px">Hız kademeleri (hız = parkur uzunluğu / sürüş süresi)</h2>
+  <table>
+    <tr><th>Seviye</th><th>PWM</th><th>Sürüş</th><th>Ort. süre (s)</th><th>Ort. hız (cm/sn)</th><th>Std. sapma</th><th>En düşük</th><th>En yüksek</th></tr>
+    {% for h in ozet.hiz_kademeleri %}
+    <tr><td>{{ h.hiz }}</td><td class="s">{{ h.pwm }}</td><td class="s">{{ h.surus }}</td><td class="s">{{ h.ort_sure_s }}</td>
+        <td class="s">{{ h.ort_cm_sn }}</td><td class="s">{{ h.ss_cm_sn }}</td><td class="s">{{ h.min_cm_sn }}</td><td class="s">{{ h.maks_cm_sn }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="ikincil"><a href="/sonuc/surus_hizlari.csv">surus_hizlari.csv</a> (sürüş başına) · <a href="/sonuc/hiz_kademeleri.csv">hiz_kademeleri.csv</a></p>
+  {% endif %}
+
+  {% if ozet.k_secimi %}
+  <h2 style="margin-top:18px">K-NN komşu sayısı (k) seçimi · seçilen k = {{ ozet.secilen_k }}</h2>
+  <p class="ikincil">k yalnızca eğitim sürüşlerinde, sürüş bazında çapraz doğrulama (ÇD) ile seçilir. Test F1 yalnızca bilgi içindir.</p>
+  <table>
+    <tr><th>k</th><th>ÇD pencere</th><th>ÇD F1</th><th>Test F1</th><th></th></tr>
+    {% for k in ozet.k_secimi %}
+    <tr{% if k.secildi %} style="font-weight:600"{% endif %}><td>{{ k.k }}</td><td class="s">{{ k.cd_pencere }}</td>
+        <td class="s">{{ "%.3f"|format(k.cd_f1) }}</td><td class="s">{{ "%.3f"|format(k.test_f1) }}</td><td>{% if k.secildi %}seçildi{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% if ozet.kruskal_wallis %}
+  <h2 style="margin-top:18px">Sürüşler arası fark (Kruskal-Wallis, normal yol std(az))</h2>
+  <table>
+    <tr><th>Hız</th><th>Parkur</th><th>Sürüş</th><th>Pencere</th><th>Medyan std(az)</th><th>H</th><th>p</th><th>Sonuç (α = 0,05)</th></tr>
+    {% for r in ozet.kruskal_wallis %}
+    <tr><td>{{ r.hiz }}</td><td>{{ r.parkur }}</td><td class="s">{{ r.surus }}</td><td class="s">{{ r.pencere }}</td>
+        <td class="s">{{ r.medyan_std_az }}</td><td class="s">{{ r.H if r.H is not none else "-" }}</td>
+        <td class="s">{{ r.p if r.p is not none else "-" }}</td>
+        <td class="{{ 'ok' if r.p is not none and r.p > 0.05 else 'hata' }}">{{ r.sonuc }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="ikincil"><a href="/sonuc/kruskal_wallis.csv">kruskal_wallis.csv</a></p>
+  {% endif %}
   <div class="grafikler">
     {% for g in ozet.grafikler %}<a href="/sonuc/{{ g }}" target="_blank"><img src="/sonuc/{{ g }}" alt="{{ g }}"></a>{% endfor %}
   </div>
